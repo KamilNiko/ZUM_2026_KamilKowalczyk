@@ -1,0 +1,92 @@
+{
+  "model": "TF-IDF + LogReg",
+  "split": "validation",
+  "n_examples": 823,
+  "macro_f1": 0.8093,
+  "macro_f1_ci95_bootstrap": [
+    0.7845,
+    0.836
+  ],
+  "n_bootstrap": 1000,
+  "accuracy": 0.8141,
+  "f1_per_class": {
+    "zero": 0.9582,
+    "minus": 0.8613,
+    "plus": 0.8196,
+    "amb": 0.5981
+  },
+  "confusion_matrix": {
+    "labels": [
+      "zero",
+      "minus",
+      "plus",
+      "amb"
+    ],
+    "rows_true_cols_pred": [
+      [
+        126,
+        2,
+        0,
+        0
+      ],
+      [
+        3,
+        264,
+        3,
+        34
+      ],
+      [
+        5,
+        11,
+        184,
+        36
+      ],
+      [
+        1,
+        32,
+        26,
+        96
+      ]
+    ]
+  },
+  "train_time_s": 1.6041,
+  "hardware": "arm64 / Darwin 25.6.0",
+  "seed": 2026,
+  "params": {
+    "tfidf__analyzer": "'word'",
+    "tfidf__binary": "False",
+    "tfidf__decode_error": "'strict'",
+    "tfidf__dtype": "<class 'numpy.float64'>",
+    "tfidf__encoding": "'utf-8'",
+    "tfidf__input": "'content'",
+    "tfidf__lowercase": "True",
+    "tfidf__max_df": "1.0",
+    "tfidf__max_features": "50000",
+    "tfidf__min_df": "2",
+    "tfidf__ngram_range": "(1, 2)",
+    "tfidf__norm": "'l2'",
+    "tfidf__preprocessor": "None",
+    "tfidf__smooth_idf": "True",
+    "tfidf__stop_words": "None",
+    "tfidf__strip_accents": "None",
+    "tfidf__sublinear_tf": "True",
+    "tfidf__token_pattern": "'(?u)\\\\b\\\\w\\\\w+\\\\b'",
+    "tfidf__tokenizer": "None",
+    "tfidf__use_idf": "True",
+    "tfidf__vocabulary": "None",
+    "clf__C": "1.0",
+    "clf__class_weight": "'balanced'",
+    "clf__dual": "False",
+    "clf__fit_intercept": "True",
+    "clf__intercept_scaling": "1",
+    "clf__l1_ratio": "0.0",
+    "clf__max_iter": "1000",
+    "clf__n_jobs": "None",
+    "clf__penalty": "'deprecated'",
+    "clf__random_state": "2026",
+    "clf__solver": "'lbfgs'",
+    "clf__tol": "0.0001",
+    "clf__verbose": "0",
+    "clf__warm_start": "False"
+  }
+}

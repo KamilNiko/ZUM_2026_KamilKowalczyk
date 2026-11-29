@@ -1,0 +1,58 @@
+{
+  "model": "Dummy (most_frequent)",
+  "split": "validation",
+  "n_examples": 823,
+  "macro_f1": 0.1349,
+  "macro_f1_ci95_bootstrap": [
+    0.1259,
+    0.1437
+  ],
+  "n_bootstrap": 1000,
+  "accuracy": 0.3694,
+  "f1_per_class": {
+    "zero": 0.0,
+    "minus": 0.5395,
+    "plus": 0.0,
+    "amb": 0.0
+  },
+  "confusion_matrix": {
+    "labels": [
+      "zero",
+      "minus",
+      "plus",
+      "amb"
+    ],
+    "rows_true_cols_pred": [
+      [
+        0,
+        128,
+        0,
+        0
+      ],
+      [
+        0,
+        304,
+        0,
+        0
+      ],
+      [
+        0,
+        236,
+        0,
+        0
+      ],
+      [
+        0,
+        155,
+        0,
+        0
+      ]
+    ]
+  },
+  "train_time_s": 0.0055,
+  "hardware": "arm64 / Darwin 25.6.0",
+  "seed": 2026,
+  "params": {
+    "strategy": "most_frequent"
+  }
+}

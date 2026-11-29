@@ -168,10 +168,30 @@ Wyniki na validation:
 
 | Podejście | Zadanie | Metryka główna | Metryki pomocnicze | Czas i sprzęt | Uwagi |
 |---|---|---|---|---|---|
-| Trivial baseline | 2 | | | | |
-| Baseline | 2 | | | | |
+| Trivial baseline: `DummyClassifier(most_frequent)` | 2 | Macro-F1 0,1349 (95% CI 0,126–0,144) | accuracy 0,3694; F1: `minus` 0,540, pozostałe 0 | < 0,01 s; CPU Apple Silicon (arm64), macOS | zawsze przewiduje `minus` |
+| Baseline (poziom A): TF-IDF (1–2-gramy) + `LogisticRegression` | 2 | Macro-F1 **0,8093** (95% CI 0,785–0,836) | accuracy 0,8141; F1: `zero` 0,958, `minus` 0,861, `plus` 0,820, `amb` **0,598** | 1,6 s; CPU Apple Silicon (arm64), macOS | 84% błędów dotyczy klasy `amb`; bez strojenia hiperparametrów |
 | Podejście pretrained | 3 | | | | |
 | Rozszerzenie | 4 | | | | |
+
+CI to 95% przedział ufności z bootstrapu (1000 powtórzeń, seed 2026) po przykładach validation. Szczegóły, macierze pomyłek i przegląd błędów: [`results/experiment_log.md`](results/experiment_log.md). Metryki i predykcje: [`results/validation/`](results/validation/).
+
+### Macierz pomyłek i analiza błędów (Zadanie 2)
+
+Macierz pomyłek baseline'u TF-IDF + LogReg na validation (wiersze: prawdziwa klasa, kolumny: predykcja):
+
+| | `zero` | `minus` | `plus` | `amb` |
+|---|---:|---:|---:|---:|
+| **`zero`** | 126 | 2 | 0 | 0 |
+| **`minus`** | 3 | 264 | 3 | 34 |
+| **`plus`** | 5 | 11 | 184 | 36 |
+| **`amb`** | 1 | 32 | 26 | 96 |
+
+Model myli się w 153 z 823 przykładów. Przegląd błędów pokazuje ograniczenia reprezentacji n-gramowej:
+1. **Trudność z klasą ambiwalentną (`amb`):** F1 dla `amb` wynosi tylko **0,598**, a dla pozostałych klas 0,82–0,96. Aż 129 ze 153 błędów (84%) dotyczy `amb` jako klasy prawdziwej albo przewidywanej, a pomyłek między `minus` i `plus` jest tylko 14. Model dobrze rozpoznaje polaryzację, ale gubi się, gdy recenzja zawiera jednocześnie cechy pozytywne i negatywne (np. zachwyt nad obsługą i drobne uwagi o meblach, id 3), i nie bierze pod uwagę ich proporcji (lista wielu wad i kilku zalet, id 9).
+2. **Koncesje i ironia:** sformułowania typu „lokalizacja nie najgorsza”, „niby czyste” czy „polecam poszukać czegoś innego” wnoszą leksykalne cechy pozytywne, przez co jednoznacznie negatywna recenzja trafia do `amb` (id 7).
+3. **Wydźwięk wobec różnych obiektów:** narzekanie autorki na własną sytuację materialną w recenzji chwalącej lekarkę prowadzi do predykcji `minus` zamiast `plus` (id 24).
+
+Wspólna przyczyna: TF-IDF widzi, jakie słowa występują, ale nie widzi ich kolejności, zakresu ani wagi w całym tekście. To uzasadnia sprawdzenie w Zadaniu 3, czy kontekstowy enkoder HerBERT poprawi wynik właśnie w klasie `amb`. Hipotezy dla poszczególnych przykładów: [`results/experiment_log.md`](results/experiment_log.md).
 
 Wynik na final test, wyłącznie dla finalnego systemu i dopiero po utworzeniu tagu `final-freeze`:
 
@@ -185,7 +205,17 @@ Pełny zapis jest w `final_system.md`. [Krótkie uzasadnienie wyboru na podstawi
 
 ## Reprodukcja
 
-[Wersja Pythona, instalacja środowiska, pobranie danych, kolejność uruchamiania notebooków albo skryptów, sprzęt, przybliżony czas.]
+* Python 3.12, biblioteki w wersjach z [`requirements.txt`](requirements.txt):
+
+  ```bash
+  python3.12 -m venv .venv
+  .venv/bin/pip install -r requirements.txt
+  ```
+* Dane pobierają się automatycznie z Hugging Face (rewizja przypięta w `src/audit_and_split.py`).
+* Kolejność uruchamiania:
+  1. `.venv/bin/python src/audit_and_split.py`: audyt danych i zapis podziału w `splits/` (Zadanie 1);
+  2. `.venv/bin/python src/baseline.py`: trivial baseline oraz TF-IDF + LogReg, wyniki w `results/validation/` (Zadanie 2).
+* Sprzęt: Apple Silicon (arm64), macOS, sam CPU. Zadanie 2 trwa poniżej minuty, licząc z pobraniem danych.
 
 ## Ograniczenia
 
@@ -197,6 +227,7 @@ Pełny zapis jest w `final_system.md`. [Krótkie uzasadnienie wyboru na podstawi
 |---|---|---|
 | 2026-11-08 | 1 | Audyt danych, zapis oficjalnego podziału w `splits/`, uzupełnienie sekcji problemu, danych i protokołu. |
 | 2026-11-08 | 1 | Przeniesienie skryptu audytu z `templates/` do `src/` (zgodnie z przeznaczeniem katalogów). Podział danych bez zmian. Tag `task-1` wskazuje commit `ae05713` sprzed przeniesienia. |
+| 2026-11-29 | 2 | Dodanie `src/baseline.py` (trivial baseline i TF-IDF + LogReg, ewaluacja na validation z bootstrapowym CI), wyników w `results/validation/`, dziennika `results/experiment_log.md` oraz tabeli wyników i sekcji reprodukcji. Final test nieużywany. |
 
 ## Licencja projektu
 
