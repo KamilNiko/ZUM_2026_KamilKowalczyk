@@ -82,7 +82,7 @@ Wspólny wzorzec: błędy wynikają z braku informacji o kolejności, proporcji 
 * Poziom (A, B albo C): B
 * Cel albo hipoteza: kontekstowa reprezentacja z modelu pretrenowanego na polskich korpusach (HerBERT) powinna lepiej uchwycić kolejność, zakres i proporcje opinii niż „worek słów”. Spodziewałem się więc wyższego Macro-F1 niż w TF-IDF, a przede wszystkim wyższego F1 dla `amb` (pytanie eksperymentalne z Zadania 1).
 * Reprezentacja i preprocessing: `allegro/herbert-base-cased` @ `50e33e0567be0c0b313832314c586e3df0dc2297`. Tokenizer HerBERT (BPE 50k, *cased*), bez dodatkowego preprocessingu, z tokenami `<s>` i `</s>`. Przycinanie do 512 tokenów od końca (0,94% train, 0,73% validation). Wyjście ostatniej warstwy (`last_hidden_state`), **mean pooling** po tokenach poza paddingiem: wektor 768-wymiarowy. Wariant poolingu ustalony przed uruchomieniem. Opis modelu i lista informacji, których źródła nie podają: README, sekcja „Podejście pretrained”.
-* Model i hiperparametry: `Pipeline(StandardScaler(), LogisticRegression(C=1.0, class_weight="balanced", max_iter=5000, random_state=2026))`. Hiperparametry LogReg jak w baseline TF-IDF. `max_iter` zwiększone z ostrożności (nie sprawdzałem, czy 1000 iteracji by wystarczyło).
+* Model i hiperparametry: `Pipeline(StandardScaler(), LogisticRegression(C=1.0, class_weight="balanced", max_iter=5000, random_state=2026))`. Hiperparametry LogReg jak w baseline TF-IDF. `max_iter` zwiększone z ostrożności. Później sprawdzone (`src/pretrained_examples.py`): regresja zbiega po 346 iteracjach, a `max_iter=1000` daje identyczne predykcje.
 * Co jest zamrożone, a co trenowane: zamrożony cały enkoder (124 442 880 parametrów; `eval()`, `no_grad`, `requires_grad=False`) i tokenizer. Na train uczone są tylko `StandardScaler` (2 × 768 statystyk) i LogReg (3 076 parametrów).
 * Sposób wyboru hiperparametrów: brak strojenia. Validation służy do jednorazowej oceny.
 * Seed: 2026 (`torch`, `numpy`, LogReg). Ekstrakcja jest deterministyczna: dwa niezależne przebiegi na MPS dały identyczne embeddingi i predykcje.
@@ -110,8 +110,54 @@ Wspólny wzorzec: błędy wynikają z braku informacji o kolejności, proporcji 
     * Różnica względem TF-IDF mieści się w granicach niepewności. Nie twierdzę, że zamrożony HerBERT jest lepszy.
     * **Hipoteza o klasie `amb` się nie potwierdziła:** F1 dla `amb` jest takie samo jak w TF-IDF (0,598). HerBERT częściej przewiduje `amb`, więc ma wyższy recall i niższą precision. Zysk pochodzi z `zero` (+0,030 F1) i `plus` (+0,018 F1).
     * Mniej pomyłek `minus`↔`plus` (9 zamiast 14), ale 137 ze 148 błędów (93%) nadal dotyczy `amb`.
-    * Modele różnią się na 153 recenzjach: 79 poprawia HerBERT, 74 TF-IDF. Przykłady z Zadania 2 (id 3, 7, 9, 24) pozostają błędne. Przegląd przykładów: README, sekcja „Gdzie podejście pretrained pomaga, a gdzie nie”.
-    * Koszt budowy cech jest około 34 razy wyższy niż w TF-IDF, a do tego dochodzi pobranie modelu.
+    * Modele różnią się na 153 recenzjach: 79 poprawia HerBERT, 74 TF-IDF. Przykłady z Zadania 2 (id 3, 7, 9, 24) pozostają błędne.
+    * Koszt budowy cech jest około 34 razy wyższy niż w TF-IDF, a do tego dochodzi pobranie modelu. Na samym CPU ekstrakcja validation trwa 13,0 s (2 razy dłużej niż MPS). Embeddingi CPU i MPS dają identyczne predykcje.
+    * Analiza eksploracyjna wg długości: przewaga HerBERTa występuje tylko dla tekstów ≤ 128 tokenów (+0,076 Macro-F1, 95% CI +0,015…+0,143). Dla dłuższych różnica jest bliska zera. Grupy długości wybrałem po zobaczeniu wyników, więc to nie jest dowód.
+    * HerBERT jest bardzo pewny także przy błędach (średnio 0,82–0,87 prawdopodobieństwa przewidzianej klasy), więc jego pewność słabo ostrzega przed pomyłką.
+    * **Ograniczenie porównania:** 723 z 823 recenzji validation to zbiór validation zadania PolEmo2.0-IN w benchmarku KLEJ. Według publikacji autorzy HerBERTa wybierali przepis pretrainingu na podstawie wyników na zbiorach validation KLEJ. Ewentualny wpływ działa na korzyść HerBERTa, więc nie zmienia wniosku o braku istotnej przewagi. Szczegóły i zastrzeżenia: README, sekcja „Podejście pretrained”.
+    * Przegląd przykładów (poniżej): jedna hipoteza potwierdzona pomiarem (id 5), jedna obalona (wielkie litery, id 262), a dla id 98 przyczyny nie udało się wskazać.
+
+### Przegląd przykładów (HerBERT mean vs TF-IDF, validation)
+
+Przykłady: z każdego z najczęstszych typów zmian między modelami pierwszy przykład (najniższe id). Lista id jest zapisana w `src/pretrained_examples.py`. Identyfikatory to numery wierszy w oficjalnym zbiorze validation. Pełnych tekstów nie publikuję (zasada prywatności z Zadania 1). Pomiary pochodzą z `src/pretrained_examples.py`:
+* **pewność** to prawdopodobieństwo przewidzianej klasy z regresji logistycznej (podane w nawiasie);
+* **wkład n-gramu TF-IDF** to waga regresji pomnożona przez wartość cechy; dla modelu liniowego daje to dokładny rozkład decyzji na słowa;
+* **test usuwania zdań** dla HerBERTa polega na usuwaniu po jednym zdaniu, liczeniu embeddingu od nowa i sprawdzaniu, jak zmienia się predykcja.
+
+Test usuwania zdań to tylko przybliżenie. Usunięcie zdania zmienia też kontekst pozostałych zdań, test nie wychwytuje efektów kilku zdań naraz, a tekst bez zdania nie jest naturalną recenzją.
+
+Średnia pewność modeli w grupach:
+
+| Grupa | n | TF-IDF | HerBERT |
+|---|---:|---:|---:|
+| oba modele dobrze | 596 | 0,65 | 0,96 |
+| pomaga (tylko HerBERT dobrze) | 79 | 0,45 | 0,88 |
+| szkodzi (tylko TF-IDF dobrze) | 74 | 0,51 | 0,82 |
+| oba modele źle | 74 | 0,47 | 0,87 |
+
+Prawdopodobieństw z dwóch modeli nie porównuję wprost. HerBERT ma 768 gęstych, standaryzowanych cech, więc jego regresja daje dużo „ostrzejsze” rozkłady niż TF-IDF z rzadkimi cechami. W obrębie HerBERTa widać jednak, że jest on bardzo pewny także przy błędach. Formalnej kalibracji (np. krzywej niezawodności) nie liczyłem.
+
+**HerBERT pomaga (TF-IDF źle, HerBERT dobrze):**
+
+| id | Prawda | TF-IDF → HerBERT (pewność) | Treść (skrót) | Hipoteza |
+|---|---|---|---|---|
+| 92 | `amb` | `plus` (0,70) → `amb` (1,00) | Lekarz chwalony (miłe wizyty, dużo uwagi, profesjonalna opieka), ale poród skończył się komplikacjami i „zostaje jakiś niesmak”. | Wiele słów pozytywnych przeważa w TF-IDF. Negatywny wniosek jest wyrażony bez typowo negatywnego słownictwa („mimo pięknego uśmiechu… niesmak”), więc n-gramy go nie wychwytują. |
+| 88 | `amb` | `minus` (0,64) → `amb` (0,62) | Hotel nowy, czysty, dobre spa, a jednocześnie bardzo ostra krytyka kuchni („obrzydlistwo”, „dramat”) i „Overall nie polecam”. | Silne negatywne słowa dominują w TF-IDF. Etykieta `amb` wynika z tego, że różne aspekty są oceniane odmiennie. HerBERT też się waha (`minus` 0,38), więc to raczej trafienie blisko granicy decyzyjnej niż wyraźna przewaga. |
+| 28 | `minus` | `amb` (0,42) → `minus` (0,88) | Obsługa „pierwsza liga”, reszta krytyczna (ciasno, drogo, małe pokoje); wniosek: „raczej nie skorzystam”. | Pojedyncza silna pochwała wystarczyła TF-IDF do `amb`, choć z niską pewnością. Wniosek na końcu przesądza o ocenie. |
+| 33 | `plus` | `amb` (0,58) → `plus` (0,82) | Pozytywny opis hotelu z jedną drobną uwagą („brakowało mi miejsca na umywalce”). | Ten sam wzorzec co błąd id 3 z Zadania 2: drobna wada nie powinna zmieniać klasy. Tutaj HerBERT ocenia jej wagę poprawnie. |
+| 157 | `plus` | `minus` (0,36) → `plus` (0,93) | Recenzja zajęć na uczelni pisana bez polskich znaków, z „Ocena: POLECAM!” i potocznym słownictwem. | Pierwotna hipoteza („słowa bez polskich znaków są nieznane TF-IDF”) okazała się tylko częściowo trafna. W słowniku TF-IDF jest 75% słów tej recenzji (średnio 88%), ale to znane słowa przesądzają: do `minus` pchają „nie” (+0,25, z „nie wiem, czy…”), „ze” (+0,13), „sie” (+0,09), „juz” (+0,09) i „nie wiem” (+0,07), a do `plus` „polecam” (+0,29) i „ocena polecam” (+0,11). TF-IDF nie odróżnia „nie wiem” od krytyki. Nie wiem, dlaczego formy bez polskich znaków mają w train wagę negatywną. Możliwe, że częściej występują w emocjonalnych recenzjach negatywnych, ale tego nie liczyłem. HerBERT opiera się na pozytywnych fragmentach: usunięcie zdania z „POLECAM!” obniża `plus` z 0,93 do 0,51, a zamiana „POLECAM” na „polecam” prawie nic nie zmienia (0,89). |
+
+**HerBERT nie pomaga albo szkodzi (TF-IDF dobrze, HerBERT źle):**
+
+| id | Prawda | TF-IDF → HerBERT (pewność) | Treść (skrót) | Hipoteza |
+|---|---|---|---|---|
+| 98 | `minus` | `minus` (0,41) → `amb` (0,97) | Rzeczowy opis nieudanego leczenia ortodontycznego z jednym częściowym sukcesem („wyprostowały się, ale…”) i uwagą o niemiłym podejściu. | TF-IDF ma rację z płytkiego powodu: największy wkład ma samo „nie” (+0,37). Decyzji HerBERTa nie da się przypisać żadnemu zdaniu, bo po usunięciu dowolnego z 9 fragmentów predykcja zostaje `amb` (najniżej 0,84). Decyzja wynika więc z tekstu jako całości, czego test usuwania po jednym zdaniu z założenia nie wychwyci. Możliwe wyjaśnienia, których nie umiem rozstrzygnąć: (1) spokojny, rzeczowy ton bez emocjonalnych słów, jeśli w train recenzje `minus` są zwykle bardziej emocjonalne; (2) budowa „zaleta, ale wada” typowa dla `amb`, choć usunięcie tego zdania obniża `amb` tylko o 0,09; (3) mean pooling, w którym krótkie zdania krytyczne „giną” w średniej. Ten typ błędu (`minus` → `amb`) jest najczęstszą stratą HerBERTa (26 przypadków). |
+| 5 | `plus` | `plus` (0,65) → `amb` (0,51) | Lekarka bardzo miła, ale „na razie wystawiam dobry, bo nie wiem, jakie będą efekty”. | Hipoteza potwierdzona pomiarem: usunięcie zdania z zastrzeżeniem zmienia predykcję na `plus` z pewnością 1,00. Usuwanie zdań pozytywnych działa odwrotnie i wzmacnia `amb`. To przypadek graniczny także dla człowieka, bo autorka sama zaznacza, że ocena jest tymczasowa (`amb` 0,51 wobec `plus` 0,49). |
+| 65 | `amb` | `amb` (0,54) → `minus` (0,98) | Telefon: długa lista wad i jedna zaleta (wytrzymały ekran), „dla niewymagających wystarczający”. | Graniczny treściowo (jedna zaleta wobec wielu wad), ale nie dla modelu: HerBERT jest pewny `minus` na 0,98. Możliwa przyczyna: recenzje produktów to mała część danych (medycyna i hotele to ok. 85% zbioru), więc przykładów `amb` z tej domeny jest mało. Nie da się tego sprawdzić bezpośrednio, bo wariant `all_text` nie ma etykiety domeny, a ręczne przypisywanie domen byłoby zgadywaniem. |
+| 23 | `amb` | `amb` (0,74) → `plus` (0,72) | Hotel „generalnie ok”, kilka zalet i kilka drobnych wad, „biznesowo mogę polecić”. | Graniczny między `amb` a `plus`, a model ma umiarkowaną pewność (`amb` 0,28). Końcowe „mogę polecić” mogło przesądzić, ale tego przykładu nie testowałem usuwaniem zdań. |
+| 262 | `minus` | `minus` (0,57) → `plus` (0,63) | Ironia: „Pani dr jest miła i to by było na tyle”, brak poprawy po latach leczenia, „Generalnie NIE POLECAM”. | Hipoteza o wielkich literach się nie potwierdziła. Tokenizer dzieli „NIE POLECAM” na nietypowe kawałki (`NIE`, `PO`, `LE`, `C`, `AM`), ale zamiana na małe litery nie pomaga (`plus` 0,63 → 0,57). Usunięcie „NIE POLECAM” wzmacnia `plus`, więc HerBERT odczytuje to zdanie jako negatywne. Hipoteza o ironii zgadza się z pomiarem, bo usunięcie zdania ironicznego zmienia predykcję na `minus` (0,77). Nie jest to jednak jedyne wyjaśnienie: usunięcie zdania o „dziwnych” informacjach albo o zastrzeżeniach do kompetencji także daje `minus` (0,81 i 0,75). Tekst leży więc blisko granicy decyzyjnej. Nie umiem wyjaśnić, dlaczego recenzja z trzema krytycznymi zdaniami w ogóle trafiła w pobliże `plus`. Możliwe, że uprzejme sformułowania („Pani dr”, „jest miła”, „z uśmiechem”) są w recenzjach lekarzy silnie związane z `plus`, ale sprawdzenie wymagałoby porównania wielu recenzji o podobnej formie. |
+
+Wspólny wzorzec: HerBERT poprawia przypadki, w których TF-IDF myli się przez pojedyncze słowa wyrwane z kontekstu („nie wiem”, jedna pochwała, jedna drobna wada). Traci tam, gdzie recenzja jednoznaczna zawiera zastrzeżenie albo jest napisana spokojnym, wyważonym tonem. Wtedy przesuwa ją do `amb`, często z bardzo wysoką pewnością. Jedna hipoteza została potwierdzona pomiarem (id 5), jedna obalona (wielkie litery, id 262), a dla id 98 przyczyny nie udało się wskazać.
 
 ## Wpis: Zamrożony HerBERT-base, wektor `<s>` (CLS) + LogisticRegression (ablacja reprezentacji)
 
