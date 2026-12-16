@@ -58,7 +58,8 @@ def bootstrap_ci(y_true, y_pred, n: int = N_BOOTSTRAP, seed: int = RANDOM_STATE)
     return float(low), float(high)
 
 
-def evaluate(name: str, slug: str, val: pd.DataFrame, y_pred, train_time: float, params: dict) -> None:
+def evaluate(name: str, slug: str, val: pd.DataFrame, y_pred, train_time: float, params: dict,
+             extra: dict | None = None) -> None:
     """Wypisuje metryki i zapisuje je (JSON) oraz predykcje (CSV) w results/validation/."""
     y_true = val["label"].tolist()
     f1 = macro_f1(y_true, y_pred)
@@ -85,6 +86,7 @@ def evaluate(name: str, slug: str, val: pd.DataFrame, y_pred, train_time: float,
         "hardware": f"{platform.machine()} / {platform.system()} {platform.release()}",
         "seed": RANDOM_STATE,
         "params": params,
+        **(extra or {}),
     }
     (RESULTS_DIR / f"{slug}_metrics.json").write_text(json.dumps(metrics, indent=2, ensure_ascii=False) + "\n")
     pd.DataFrame({"id": val["id"], "true": y_true, "pred": y_pred}).to_csv(

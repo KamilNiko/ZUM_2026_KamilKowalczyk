@@ -138,7 +138,7 @@ Uzupełniaj sekcje w zadaniach podanych w nawiasach. Zastępuj teksty w nawiasac
 
 * **Braki danych:** brakujące wartości (`text` / `label`): 0. Puste teksty po usunięciu spacji: 0.
 * **Statystyki długości tekstu:** średnia długość recenzji wynosi 133,5 słowa w `train`, 130,7 w `validation` i 128,8 w `test`. Mediana dla całego zbioru wynosi 119 słów, minimum 1 słowo, maksimum 987 słów.
-* **Limit długości HerBERTa:** model HerBERT ma limit 512 tokenów. Teksty przekraczające ten limit będą przycinane (*truncation*). Udział przyciętych tekstów zmierzę w Zadaniu 3.
+* **Limit długości HerBERTa:** model HerBERT ma limit 512 tokenów. Teksty przekraczające ten limit będą przycinane (*truncation*). Udział przyciętych tekstów zmierzyłem w Zadaniu 3: 0,94% w train i 0,73% w validation (sekcja „Podejście pretrained”).
 * **Audyt duplikatów:**
     * **Dokładne duplikaty** (*exact duplicates*): 0 wierszy w całym zbiorze.
     * **Prawie-duplikaty** (*near-duplicates*, po normalizacji: małe litery, bez interpunkcji i nadmiarowych spacji): 1 grupa (2 przykłady) przekraczająca granicę podziału między `train` (id 3179) a `test` (id 160). Oba przykłady mają tę samą etykietę `zero`.
@@ -170,10 +170,11 @@ Wyniki na validation:
 |---|---|---|---|---|---|
 | Trivial baseline: `DummyClassifier(most_frequent)` | 2 | Macro-F1 0,1349 (95% CI 0,126–0,144) | accuracy 0,3694; F1: `minus` 0,540, pozostałe 0 | < 0,01 s; CPU Apple Silicon (arm64), macOS | zawsze przewiduje `minus` |
 | Baseline (poziom A): TF-IDF (1–2-gramy) + `LogisticRegression` | 2 | Macro-F1 **0,8093** (95% CI 0,785–0,836) | accuracy 0,8141; F1: `zero` 0,958, `minus` 0,861, `plus` 0,820, `amb` **0,598** | 1,6 s; CPU Apple Silicon (arm64), macOS | 84% błędów dotyczy klasy `amb`; bez strojenia hiperparametrów |
-| Podejście pretrained | 3 | | | | |
+| Podejście pretrained (poziom B): zamrożony HerBERT-base, mean pooling + `LogisticRegression` | 3 | Macro-F1 **0,8215** (95% CI 0,798–0,846); różnica vs TF-IDF **+0,012** (95% CI −0,017…+0,042) | accuracy 0,8202; F1: `zero` 0,988, `minus` 0,862, `plus` 0,837, `amb` **0,598** | ekstrakcja 47,5 s (train) + 6,1 s (validation) na GPU Apple M4 Pro (MPS); LogReg 0,5 s | wariant główny, ustalony przed uruchomieniem; różnica w granicach niepewności |
+| Ablacja reprezentacji: zamrożony HerBERT-base, wektor `<s>` (CLS) + `LogisticRegression` | 3 | Macro-F1 0,7441 (95% CI 0,717–0,771); różnica vs TF-IDF −0,065 (95% CI −0,098…−0,034) | accuracy 0,7424; F1 `amb` 0,482 | te same embeddingi; LogReg 0,3 s | wyraźnie gorszy od mean pooling i od TF-IDF |
 | Rozszerzenie | 4 | | | | |
 
-CI to 95% przedział ufności z bootstrapu (1000 powtórzeń, seed 2026) po przykładach validation. Szczegóły, macierze pomyłek i przegląd błędów: [`results/experiment_log.md`](results/experiment_log.md). Metryki i predykcje: [`results/validation/`](results/validation/).
+CI to 95% przedział ufności z bootstrapu (1000 powtórzeń, seed 2026) po przykładach validation. CI różnicy vs TF-IDF to bootstrap sparowany: oba modele oceniane na tych samych losowaniach. Szczegóły, macierze pomyłek i przegląd błędów: [`results/experiment_log.md`](results/experiment_log.md). Metryki i predykcje: [`results/validation/`](results/validation/).
 
 ### Macierz pomyłek i analiza błędów (Zadanie 2)
 
@@ -192,6 +193,155 @@ Model myli się w 153 z 823 przykładów. Przegląd błędów pokazuje ogranicze
 3. **Wydźwięk wobec różnych obiektów:** narzekanie autorki na własną sytuację materialną w recenzji chwalącej lekarkę prowadzi do predykcji `minus` zamiast `plus` (id 24).
 
 Wspólna przyczyna: TF-IDF widzi, jakie słowa występują, ale nie widzi ich kolejności, zakresu ani wagi w całym tekście. To uzasadnia sprawdzenie w Zadaniu 3, czy kontekstowy enkoder HerBERT poprawi wynik właśnie w klasie `amb`. Hipotezy dla poszczególnych przykładów: [`results/experiment_log.md`](results/experiment_log.md).
+
+## Podejście pretrained (Zadanie 3)
+
+Kod: [`src/pretrained.py`](src/pretrained.py). Wyniki: `results/validation/herbert_mean_logreg_*` (wariant główny) i `results/validation/herbert_cls_logreg_*` (ablacja).
+
+### Model: HerBERT-base (`allegro/herbert-base-cased`)
+
+Źródła: [model card na Hugging Face](https://huggingface.co/allegro/herbert-base-cased), pliki `config.json` i `tokenizer_config.json` z tego samego repozytorium oraz publikacja: Mroczkowski R., Rybak P., Wróblewska A., Gawlik I. (2021). *HerBERT: Efficiently Pretrained Transformer-based Language Model for Polish.* BSNLP 2021, s. 1–10. [ACL Anthology 2021.bsnlp-1.1](https://aclanthology.org/2021.bsnlp-1.1/). Poniżej podaję tylko to, co jest w tych źródłach. Czego tam nie ma, opisuję w osobnej liście „Czego źródła nie podają”.
+
+* **Wersja:** commit `50e33e0567be0c0b313832314c586e3df0dc2297` (ostatnia zmiana 2022-06-09), przypięty w kodzie (`MODEL_REVISION`). Wagi pochodzą z pliku `pytorch_model.bin` (ok. 654 MB) z tego commita. Biblioteka `transformers` 5.x pobiera dodatkowo w tle plik `model.safetensors` z automatycznej konwersji (otwarty PR nr 2 w repozytorium modelu). Sprawdziłem, że wszystkie 208 tensorów w obu plikach są identyczne i że wczytany model jest zgodny z plikiem `.bin`, więc ta różnica nie wpływa na wyniki.
+* **Cel pretrainingu (pretraining objective):** według publikacji (rozdz. 3.2 i 5) suma dwóch strat: L = L_MLM + α·L_SSO.
+    * **MLM (Masked Language Modelling)** w wersji z maskowaniem całych słów: maskowane są ciągi kolejnych tokenów należących do jednego słowa, a nie pojedyncze (pod)tokeny. Model card mówi o „dynamic masking of whole words”.
+    * **SSO (Sentence Structural Objective)** zastępuje NSP z oryginalnego BERT. Według publikacji polega na rozróżnianiu, czy drugie zdanie jest zdaniem poprzednim, następnym czy losowym. Dla finalnego HerBERTa waga SSO wynosi α = 0,1.
+* **Inicjalizacja:** z wag XLM-RoBERTa. Osadzenia tokenów przeniesiono z innego słownika: kopiowano te, które występują w obu słownikach, a pozostałe uśredniano z osadzeń podtokenów (rozdz. 3.2).
+* **Dane pretrainingowe:** korpus „Large”, 8 599 mln tokenów i 21,3 mln dokumentów (tabela 1 publikacji):
+
+  | Korpus | Tokeny | Dokumenty |
+  |---|---:|---:|
+  | CCNet Middle (z Common Crawl) | 3 243 mln | 7,9 mln |
+  | CCNet Head (z Common Crawl) | 2 641 mln | 7,0 mln |
+  | Narodowy Korpus Języka Polskiego (NKJP) | 1 357 mln | 3,9 mln |
+  | Open Subtitles | 1 056 mln | 1,1 mln |
+  | Wikipedia | 260 mln | 1,4 mln |
+  | Wolne Lektury | 41 mln | 5,5 tys. |
+* **Trening:** 50 tys. iteracji, batch 2560, Adam (β1 = 0,9, β2 = 0,999, ε = 10⁻⁸), liniowy spadek learning rate ze szczytem 3·10⁻⁴, 500 iteracji rozgrzewki, BPE-Dropout 10% w tokenizerze (rozdz. 5).
+* **Architektura:** enkoder Transformer w architekturze BERT-base: 12 warstw, 12 głów uwagi, wymiar ukryty 768 (publikacja, rozdz. 3.2; `config.json`: `intermediate_size` 3072, `vocab_size` 50 000). Wczytany model (`BertModel`) ma **124 442 880 parametrów**.
+* **Tokenizer:** BPE ze słownikiem 50 tys. tokenów, z zachowaniem wielkości liter (*cased*). Według publikacji trenowany na ręcznie anotowanej części NKJP i na Wikipedii. Format wejścia: `<s> … </s>`.
+* **Licencja wag:** CC BY 4.0 (model card). Publikacja nie wspomina o licencji.
+* **Limit długości wejścia:** `tokenizer_config.json` podaje `model_max_length = 512`, a `config.json` `max_position_embeddings = 514`. Stosuję limit 512 tokenów razem z `<s>` i `</s>`.
+
+**Czego źródła nie podają** (nie uzupełniam tego własnymi założeniami):
+1. Długości sekwencji używanej w pretrainingu. Wartość 512 pochodzi wyłącznie z pliku konfiguracyjnego tokenizera, a ani model card, ani publikacja jej nie opisują.
+2. Odsetka maskowanych tokenów w MLM. Publikacja pisze tylko, że pozostałe parametry są takie jak w oryginalnym BERT.
+3. Czy z danych pretrainingowych usunięto teksty ze zbiorów ewaluacyjnych (deduplikacja, dekontaminacja). CCNet pochodzi z Common Crawl, więc recenzje z PolEmo 2.0 mogły się tam znaleźć. Nie da się tego sprawdzić (patrz „Wiedza z pretreningu” w Zadaniu 1).
+4. Zalecanego sposobu uzyskania wektora całego tekstu (pooling). Przykład w model card zwraca tylko surowe wyjście modelu.
+5. Czy i jak trenowana była warstwa `pooler` (gęsta warstwa z tanh nad tokenem `<s>`). Checkpoint zawiera głowy `cls.predictions.*` (MLM) i `cls.sso.*` (SSO), ale ich związku z `pooler` źródła nie opisują. Dlatego nie używam wyjścia `pooler`.
+6. Sprzętu i czasu pretrainingu.
+7. Licencji poszczególnych korpusów pretrainingowych w kontekście licencji wag.
+
+**Uwaga o PolEmo w publikacji.** Autorzy oceniają HerBERTa na benchmarku KLEJ, który zawiera zadania PolEmo2.0-IN i PolEmo2.0-OUT (fine-tuning na tych zadaniach, nie pretraining). Decyzje projektowe pretrainingu (ablacje w rozdz. 4) podejmowano na średnim wyniku KLEJ. Publikacja nie podaje, czy podziały PolEmo w KLEJ odpowiadają oficjalnemu podziałowi, którego używam. Tego nie sprawdzałem. Wyniki z publikacji nie są porównywalne z moimi (inne ustawienie: fine-tuning, inny wariant zadania).
+
+### Jak uzyskuję reprezentację
+
+1. Tekst recenzji trafia do tokenizera HerBERT bez dodatkowego preprocessingu: bez zamiany na małe litery (model jest *cased*) i bez usuwania stop słów ani interpunkcji, bo kontekstowy enkoder korzysta z całego zdania. Dodawane są tokeny `<s>` i `</s>`.
+2. Teksty dłuższe niż 512 tokenów są przycinane od końca (zachowany jest początek recenzji). Udział przyciętych: **62 z 6 573 (0,94%) w train** i **6 z 823 (0,73%) w validation**. Mediana długości to 147 tokenów w train i 145 w validation, 95. percentyl 346 i 348, maksimum 1 213 i 854.
+3. Przejście przez zamrożony enkoder i odczyt `last_hidden_state`, czyli wyjścia ostatniej (12.) warstwy: jeden wektor 768-wymiarowy na każdy token.
+4. **Wariant główny: mean pooling.** Średnia wektorów ostatniej warstwy po wszystkich tokenach poza paddingiem (maska `attention_mask`), łącznie z `<s>` i `</s>`. Daje jeden wektor 768-wymiarowy na recenzję. Wybrałem go przed uruchomieniem, bo korzysta z informacji o wszystkich tokenach, a źródła nie zalecają żadnego poolingu.
+5. **Ablacja: wektor `<s>`** (odpowiednik `[CLS]`), czyli wektor pierwszego tokenu z ostatniej warstwy, bez warstwy `pooler`. Raportuję go jako sprawdzenie wpływu poolingu, a nie jako kandydata wybieranego na validation.
+6. Teksty są przetwarzane w batchach po 16, posortowane według długości, z paddingiem do najdłuższego tekstu w batchu. Sortowanie zmienia tylko szybkość: dzięki masce padding nie wpływa na średnią.
+7. Na wektorach: `StandardScaler` → `LogisticRegression(C=1.0, class_weight="balanced", max_iter=5000, random_state=2026)`, oba kroki w jednym `Pipeline` dopasowywanym wyłącznie na train.
+
+### Co jest zamrożone, a co trenowane
+
+| Element | Status | Liczba parametrów |
+|---|---|---:|
+| Tokenizer HerBERT (słownik BPE) | zamrożony | – |
+| Enkoder HerBERT: osadzenia, 12 warstw Transformer, `pooler` (nieużywany) | **zamrożony**: `model.eval()` (wyłączony dropout), `torch.no_grad()`, `requires_grad=False`, brak optymalizatora | 124 442 880 (trenowanych: 0) |
+| Głowy pretrainingowe MLM i SSO z checkpointu | nie są wczytywane (`BertModel` je pomija) | – |
+| `StandardScaler` | uczony na train (średnie i odchylenia 768 cech) | 2 × 768 statystyk |
+| `LogisticRegression` | **uczona na train** | 4 × 768 wag + 4 wyrazy wolne = **3 076** |
+
+Embeddingi są deterministyczne. Dwa niezależne przebiegi ekstrakcji dały identyczne wektory (maksymalna różnica 0,0) i identyczne predykcje.
+
+### Uczciwość porównania z baseline
+
+* **To samo:** podział (`splits/`, oficjalny), zbiór oceny (validation, 823 recenzje), metryka główna (Macro-F1) i pomocnicze, ten sam kod ewaluacji (`evaluate()` z `src/baseline.py`), ten sam bootstrap (1000 powtórzeń, seed 2026), ten sam klasyfikator (LogReg, `C=1.0`, `class_weight="balanced"`), ta sama dyscyplina wyboru: **bez strojenia hiperparametrów na validation**.
+* **Różnice, których nie da się usunąć albo które są świadome:**
+    1. TF-IDF widzi cały tekst, a HerBERT najwyżej 512 tokenów. Dotyczy to 6 recenzji z validation. Na tych 6 tekstach oba modele mają po 4 poprawne predykcje.
+    2. TF-IDF zamienia tekst na małe litery, a HerBERT zachowuje wielkość liter.
+    3. `max_iter` = 5000 zamiast 1000, ustawione z ostrożności dla gęstych, standaryzowanych cech. Nie sprawdzałem, czy 1000 iteracji by wystarczyło. Ten parametr wpływa tylko na zbieżność, a nie na samo zadanie.
+    4. Przed klasyfikatorem jest `StandardScaler`, uczony tylko na train, czego nie było w baseline: TF-IDF ma już normalizację L2.
+    5. HerBERT mógł widzieć teksty z PolEmo w pretrainingu, czego nie da się wykluczyć (patrz wyżej).
+* **Ablacja `<s>`** była oceniana na validation, ale wariant główny (mean pooling) był ustalony wcześniej. Gdybym wybierał pooling na podstawie tego wyniku, wynik validation dla wybranego wariantu byłby lekko optymistyczny.
+
+### Wynik i odpowiedź na pytanie eksperymentalne
+
+| Klasa | F1 TF-IDF | F1 HerBERT (mean) | Precision TF-IDF → HerBERT | Recall TF-IDF → HerBERT |
+|---|---:|---:|---:|---:|
+| `zero` | 0,958 | **0,988** | 0,933 → 0,984 | 0,984 → 0,992 |
+| `minus` | 0,861 | 0,862 | 0,854 → 0,894 | 0,868 → 0,832 |
+| `plus` | 0,820 | **0,837** | 0,864 → 0,858 | 0,780 → 0,818 |
+| `amb` | 0,598 | 0,598 | 0,578 → 0,548 | 0,619 → 0,658 |
+| **Macro-F1** | 0,8093 | **0,8215** | | |
+
+Macierz pomyłek HerBERT (mean) na validation (wiersze: prawdziwa klasa, kolumny: predykcja):
+
+| | `zero` | `minus` | `plus` | `amb` |
+|---|---:|---:|---:|---:|
+| **`zero`** | 127 | 1 | 0 | 0 |
+| **`minus`** | 0 | 253 | 6 | 45 |
+| **`plus`** | 1 | 3 | 193 | 39 |
+| **`amb`** | 1 | 26 | 26 | 102 |
+
+1. **Czy HerBERT jest lepszy od TF-IDF?** Macro-F1 jest wyższe o 1,2 p.p., ale 95% CI różnicy z bootstrapu sparowanego (−0,017…+0,042) zawiera zero, a w 21% losowań bootstrapowych różnica była ≤ 0. Na tym validation **nie mam podstaw, by twierdzić, że zamrożony HerBERT jest lepszy**. Wyniki są porównywalne.
+2. **Czy przewaga ujawnia się w klasie `amb`?** **Nie.** F1 dla `amb` jest takie samo (0,598). HerBERT częściej przewiduje `amb`, więc recall rośnie (0,62 → 0,66), a precision spada (0,58 → 0,55). Hipoteza z Zadania 1 się nie potwierdziła. Niewielki zysk w Macro-F1 pochodzi z klas `zero` i `plus`.
+3. **Struktura błędów:** HerBERT myli się w 148 przykładach, TF-IDF w 153. Pomyłek `minus`↔`plus` jest 9 zamiast 14, ale 137 ze 148 błędów (93%) nadal dotyczy `amb`.
+4. **Pooling ma duże znaczenie:** wektor `<s>` bez fine-tuningu daje Macro-F1 0,744, czyli wyraźnie mniej niż mean pooling i TF-IDF (CI różnicy w całości poniżej zera).
+
+### Koszt obliczeniowy
+
+Sprzęt: Apple M4 Pro, 24 GB pamięci współdzielonej, macOS (Darwin 25.6.0). HerBERT liczony na GPU przez PyTorch MPS, a klasyfikatory na CPU.
+
+| | TF-IDF + LogReg | HerBERT (zamrożony) + LogReg |
+|---|---|---|
+| Pobranie modelu | – | ok. 654 MB wag (`pytorch_model.bin`); `transformers` pobiera dodatkowo ok. 654 MB `model.safetensors` |
+| Wczytanie modelu (z dysku) | – | 2,5 s |
+| Cechy dla train (6 573 recenzji) | wliczone w 1,6 s poniżej | **47,5 s** (MPS, batch 16) |
+| Cechy dla validation (823 recenzji) | nie mierzyłem osobno | 6,1 s (ok. 7,4 ms na recenzję) |
+| Trening klasyfikatora | 1,6 s (TF-IDF + LogReg razem) | 0,5 s |
+| Wymiar cech | 50 000 (rzadkie) | 768 (gęste) |
+| Trenowane parametry | 200 004 (4 × 50 000 + 4) | 3 076 |
+| Pamięć | nie mierzyłem w Zadaniu 2 | szczytowe RSS procesu 1 015 MB; pamięć alokowana przez sterownik MPS 2 057 MB |
+
+Podejście pretrained jest około 34 razy droższe przy budowie cech (ok. 54 s wobec 1,6 s) i wymaga pobrania modelu. Nie mierzyłem czasu ekstrakcji na samym CPU ani w Google Colab, więc na innym sprzęcie czasy mogą być inne. Embeddingi są zapisywane w `data/embeddings/` (43 MB, poza repozytorium), więc ponowne uruchomienie klasyfikatora trwa kilka sekund.
+
+### Gdzie podejście pretrained pomaga, a gdzie nie
+
+Porównanie poprawności na tych samych 823 recenzjach:
+
+| | HerBERT poprawnie | HerBERT błędnie |
+|---|---:|---:|
+| **TF-IDF poprawnie** | 596 | 74 |
+| **TF-IDF błędnie** | 79 | 74 |
+
+Modele różnią się na 153 recenzjach, a zyski (79) i straty (74) prawie się równoważą. Przeglądam przykłady wybrane automatycznie: pierwszy (najniższe id) z najczęstszych typów zmian. Teksty streszczam, bez nazwisk (zasada prywatności z Zadania 1). Kolumna „Hipoteza” to moja interpretacja, a nie zmierzona przyczyna: klasyfikator liniowy na uśrednionym wektorze nie pozwala wskazać, które fragmenty tekstu zdecydowały.
+
+**Pomaga (TF-IDF źle, HerBERT dobrze):**
+
+| id | Prawda | TF-IDF → HerBERT | Treść (skrót) | Hipoteza |
+|---|---|---|---|---|
+| 92 | `amb` | `plus` → `amb` | Lekarz chwalony (miłe wizyty, dużo uwagi, profesjonalna opieka), ale poród skończył się komplikacjami i „zostaje jakiś niesmak”. | Wiele słów pozytywnych przeważa w TF-IDF. Negatywny wniosek jest wyrażony bez typowo negatywnego słownictwa („mimo pięknego uśmiechu… niesmak”). |
+| 88 | `amb` | `minus` → `amb` | Hotel nowy, czysty, dobre spa, a jednocześnie bardzo ostra krytyka kuchni („obrzydlistwo”, „dramat”) i „Overall nie polecam”. | Silne negatywne słowa dominują w TF-IDF. Etykieta `amb` wynika z tego, że różne aspekty są oceniane odmiennie. |
+| 28 | `minus` | `amb` → `minus` | Obsługa „pierwsza liga”, reszta krytyczna (ciasno, drogo, małe pokoje); wniosek: „raczej nie skorzystam”. | Pojedyncza silna pochwała wystarczyła TF-IDF do `amb`. Wniosek na końcu przesądza o ocenie. |
+| 33 | `plus` | `amb` → `plus` | Pozytywny opis hotelu z jedną drobną uwagą („brakowało mi miejsca na umywalce”). | Zgodne z błędem id 3 z Zadania 2: drobna wada nie powinna zmieniać klasy. |
+| 157 | `plus` | `minus` → `plus` | Recenzja zajęć na uczelni pisana bez polskich znaków, z „POLECAM!” i potocznym słownictwem. | Słowa bez polskich znaków są rzadkie w słowniku TF-IDF (`min_df=2`). Tokenizer BPE dzieli je na podtokeny, więc reprezentacja nie jest pusta. Nie sprawdzałem tego bezpośrednio. |
+
+**Nie pomaga albo szkodzi (TF-IDF dobrze, HerBERT źle):**
+
+| id | Prawda | TF-IDF → HerBERT | Treść (skrót) | Hipoteza |
+|---|---|---|---|---|
+| 98 | `minus` | `minus` → `amb` | Rzeczowy opis nieudanego leczenia ortodontycznego z jednym częściowym sukcesem („wyprostowały się, ale…”) i uwagą o niemiłym podejściu. | Spokojny, opisowy ton bez mocnych słów. Nie wiem, dlaczego reprezentacja przesuwa ten tekst do `amb`. Takie przesunięcie `minus` → `amb` to najczęstsza strata (26 przypadków). |
+| 5 | `plus` | `plus` → `amb` | Lekarka bardzo miła, ale „na razie wystawiam dobry, bo nie wiem jakie będą efekty”. | Zastrzeżenie co do przyszłości może zostać odczytane jako ambiwalencja. Przypadek graniczny (17 strat typu `plus` → `amb`). |
+| 65 | `amb` | `amb` → `minus` | Telefon: długa lista wad i jedna zaleta (wytrzymały ekran), „dla niewymagających wystarczający”. | Przypadek graniczny między `amb` a `minus`. Recenzje produktów to mała część danych. |
+| 23 | `amb` | `amb` → `plus` | Hotel „generalnie ok”, kilka zalet i kilka drobnych wad, „biznesowo mogę polecić”. | Przypadek graniczny między `amb` a `plus`. |
+| 262 | `minus` | `minus` → `plus` | Ironia: „Pani dr jest miła i to by było na tyle”, brak poprawy po latach leczenia, „NIE POLECAM”. | TF-IDF wyłapuje „nie polecam”. W uśrednionym wektorze ironia i grzeczne sformułowania mogą przeważyć. Nie umiem tego zweryfikować. |
+
+**Przykłady z analizy błędów Zadania 2:** wszystkie cztery (id 3, 7, 9, 24) są nadal błędne także dla HerBERTa. Przykłady 3, 7 i 9 mają tę samą błędną predykcję `amb`, a 24 zmienia się z `minus` na `amb`. Zamrożona reprezentacja z klasyfikatorem liniowym nie rozwiązuje więc problemów opisanych w Zadaniu 2: proporcji opinii, koncesji „niby… ale” i oceny różnych obiektów w jednej recenzji.
+
+**Wniosek:** zamrożony HerBERT poprawia rozpoznawanie recenzji neutralnych i części recenzji, w których pojedyncze słowa wprowadzały TF-IDF w błąd. Jednocześnie częściej przesuwa recenzje jednoznaczne do `amb`. Bilans w klasie `amb` wynosi zero, a w Macro-F1 mieści się w granicach niepewności oszacowania.
 
 Wynik na final test, wyłącznie dla finalnego systemu i dopiero po utworzeniu tagu `final-freeze`:
 
@@ -214,8 +364,10 @@ Pełny zapis jest w `final_system.md`. [Krótkie uzasadnienie wyboru na podstawi
 * Dane pobierają się automatycznie z Hugging Face (rewizja przypięta w `src/audit_and_split.py`).
 * Kolejność uruchamiania:
   1. `.venv/bin/python src/audit_and_split.py`: audyt danych i zapis podziału w `splits/` (Zadanie 1);
-  2. `.venv/bin/python src/baseline.py`: trivial baseline oraz TF-IDF + LogReg, wyniki w `results/validation/` (Zadanie 2).
-* Sprzęt: Apple Silicon (arm64), macOS, sam CPU. Zadanie 2 trwa poniżej minuty, licząc z pobraniem danych.
+  2. `.venv/bin/python src/baseline.py`: trivial baseline oraz TF-IDF + LogReg, wyniki w `results/validation/` (Zadanie 2);
+  3. `.venv/bin/python src/pretrained.py`: zamrożony HerBERT + LogReg (mean pooling i ablacja `<s>`), wyniki w `results/validation/herbert_*` (Zadanie 3). Wymaga wcześniejszego kroku 2, bo porównuje się z zapisanymi predykcjami TF-IDF.
+* Sprzęt: Apple Silicon (arm64), macOS. Zadanie 2 używa tylko CPU i trwa poniżej minuty, licząc z pobraniem danych.
+* Zadanie 3: model `allegro/herbert-base-cased` pobiera się automatycznie z Hugging Face przy pierwszym uruchomieniu, z rewizji przypiętej w `src/pretrained.py`. Wag nie ma w repozytorium. Skrypt wybiera GPU MPS (Apple), CUDA albo CPU, w tej kolejności. Wyniki w README pochodzą z MPS na Apple M4 Pro. Na innym urządzeniu embeddingi mogą różnić się numerycznie na dalekich miejscach po przecinku, czego nie sprawdzałem. Embeddingi są zapisywane w `data/embeddings/` (poza repozytorium). Żeby zmierzyć czas ekstrakcji od nowa, usuń ten katalog.
 
 ## Ograniczenia
 
@@ -228,6 +380,7 @@ Pełny zapis jest w `final_system.md`. [Krótkie uzasadnienie wyboru na podstawi
 | 2026-11-08 | 1 | Audyt danych, zapis oficjalnego podziału w `splits/`, uzupełnienie sekcji problemu, danych i protokołu. |
 | 2026-11-08 | 1 | Przeniesienie skryptu audytu z `templates/` do `src/` (zgodnie z przeznaczeniem katalogów). Podział danych bez zmian. Tag `task-1` wskazuje commit `ae05713` sprzed przeniesienia. |
 | 2026-11-29 | 2 | Dodanie `src/baseline.py` (trivial baseline i TF-IDF + LogReg, ewaluacja na validation z bootstrapowym CI), wyników w `results/validation/`, dziennika `results/experiment_log.md` oraz tabeli wyników i sekcji reprodukcji. Final test nieużywany. |
+| 2026-12-16 | 3 | Dodanie `src/pretrained.py` (zamrożony HerBERT-base + LogReg, mean pooling i ablacja `<s>`, sparowany bootstrap różnicy vs TF-IDF), wyników `results/validation/herbert_*`, sekcji „Podejście pretrained” w README, wpisów w dzienniku eksperymentów oraz bibliotek w `requirements.txt`. W `src/baseline.py` funkcja `evaluate()` dostała opcjonalny argument `extra` (dodatkowe pola w JSON). Zachowanie i wyniki Zadania 2 bez zmian. Final test nieużywany. |
 
 ## Licencja projektu
 

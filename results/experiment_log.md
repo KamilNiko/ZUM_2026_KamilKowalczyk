@@ -74,3 +74,58 @@ Przykłady wybrane automatycznie przez `src/baseline.py`: pierwsze 3 błędy z u
 | 24 | `plus` | `minus` | Wizyta „miła”, lekarka chwalona, ale autorka narzeka, że „nie stać jej” na klinikę (renta), i zaznacza, że „to nie wina Pani Doktor”. | Wydźwięk dotyczy dwóch różnych obiektów: lekarki (pozytywnie) i cen (negatywnie). Etykieta odnosi się do oceny usługi, a model liczy negatywne słowa („nie stać”, „szkoda”, „nic”, „nie ma winy”) i nie odróżnia oceny lekarki od sytuacji życiowej autorki. Negacja odwracająca sens („nie ma winy”) jest dla bigramów trudna. Ten przykład może też być niejednoznaczny dla anotatorów (blisko `amb`). |
 
 Wspólny wzorzec: błędy wynikają z braku informacji o kolejności, proporcji i zakresie opinii. TF-IDF widzi tylko, *jakie* słowa występują, a nie *do czego* się odnoszą i *jak mocno* przeważają. Taki kontekst może uchwycić enkoder kontekstowy (HerBERT, Zadanie 3).
+
+## Wpis: Zamrożony HerBERT-base, mean pooling + LogisticRegression (poziom B, wariant główny)
+
+* Data: 2026-12-16
+* Zadanie: 3
+* Poziom (A, B albo C): B
+* Cel albo hipoteza: kontekstowa reprezentacja z modelu pretrenowanego na polskich korpusach (HerBERT) powinna lepiej uchwycić kolejność, zakres i proporcje opinii niż „worek słów”. Spodziewałem się więc wyższego Macro-F1 niż w TF-IDF, a przede wszystkim wyższego F1 dla `amb` (pytanie eksperymentalne z Zadania 1).
+* Reprezentacja i preprocessing: `allegro/herbert-base-cased` @ `50e33e0567be0c0b313832314c586e3df0dc2297`. Tokenizer HerBERT (BPE 50k, *cased*), bez dodatkowego preprocessingu, z tokenami `<s>` i `</s>`. Przycinanie do 512 tokenów od końca (0,94% train, 0,73% validation). Wyjście ostatniej warstwy (`last_hidden_state`), **mean pooling** po tokenach poza paddingiem: wektor 768-wymiarowy. Wariant poolingu ustalony przed uruchomieniem. Opis modelu i lista informacji, których źródła nie podają: README, sekcja „Podejście pretrained”.
+* Model i hiperparametry: `Pipeline(StandardScaler(), LogisticRegression(C=1.0, class_weight="balanced", max_iter=5000, random_state=2026))`. Hiperparametry LogReg jak w baseline TF-IDF. `max_iter` zwiększone z ostrożności (nie sprawdzałem, czy 1000 iteracji by wystarczyło).
+* Co jest zamrożone, a co trenowane: zamrożony cały enkoder (124 442 880 parametrów; `eval()`, `no_grad`, `requires_grad=False`) i tokenizer. Na train uczone są tylko `StandardScaler` (2 × 768 statystyk) i LogReg (3 076 parametrów).
+* Sposób wyboru hiperparametrów: brak strojenia. Validation służy do jednorazowej oceny.
+* Seed: 2026 (`torch`, `numpy`, LogReg). Ekstrakcja jest deterministyczna: dwa niezależne przebiegi na MPS dały identyczne embeddingi i predykcje.
+* Wynik na validation (metryka główna i pomocnicze): Macro-F1 = **0,8215** (95% CI z bootstrapu: 0,7979–0,8463); accuracy = 0,8202. Różnica vs TF-IDF: **+0,0122**, 95% CI z bootstrapu sparowanego: −0,0172…+0,0419 (w 21% losowań różnica ≤ 0).
+
+  | Klasa | Precision | Recall | F1 | Liczność |
+  |---|---:|---:|---:|---:|
+  | `zero` | 0,9845 | 0,9922 | 0,9883 | 128 |
+  | `minus` | 0,8940 | 0,8322 | 0,8620 | 304 |
+  | `plus` | 0,8578 | 0,8178 | 0,8373 | 236 |
+  | `amb` | 0,5484 | 0,6581 | **0,5982** | 155 |
+
+  Macierz pomyłek (wiersze: prawdziwa klasa, kolumny: predykcja):
+
+  | | `zero` | `minus` | `plus` | `amb` |
+  |---|---:|---:|---:|---:|
+  | **`zero`** | 127 | 1 | 0 | 0 |
+  | **`minus`** | 0 | 253 | 6 | 45 |
+  | **`plus`** | 1 | 3 | 193 | 39 |
+  | **`amb`** | 1 | 26 | 26 | 102 |
+* Koszt (czas, sprzęt, pamięć): Apple M4 Pro (24 GB pamięci współdzielonej), macOS (Darwin 25.6.0). Ekstrakcja na GPU (PyTorch MPS, batch 16): 47,5 s dla train i 6,1 s dla validation. Wczytanie modelu z dysku: 2,5 s. LogReg na CPU: 0,5 s. Szczytowe RSS procesu: 1 015 MB, pamięć sterownika MPS: 2 057 MB. Wagi modelu: ok. 654 MB do pobrania. Dla porównania TF-IDF + LogReg: 1,6 s na CPU.
+* Pliki z wynikami w `results/`: `validation/herbert_mean_logreg_metrics.json`, `validation/herbert_mean_logreg_predictions.csv`
+* Commit: commit z tagiem `task-3`
+* Wnioski:
+    * Różnica względem TF-IDF mieści się w granicach niepewności. Nie twierdzę, że zamrożony HerBERT jest lepszy.
+    * **Hipoteza o klasie `amb` się nie potwierdziła:** F1 dla `amb` jest takie samo jak w TF-IDF (0,598). HerBERT częściej przewiduje `amb`, więc ma wyższy recall i niższą precision. Zysk pochodzi z `zero` (+0,030 F1) i `plus` (+0,018 F1).
+    * Mniej pomyłek `minus`↔`plus` (9 zamiast 14), ale 137 ze 148 błędów (93%) nadal dotyczy `amb`.
+    * Modele różnią się na 153 recenzjach: 79 poprawia HerBERT, 74 TF-IDF. Przykłady z Zadania 2 (id 3, 7, 9, 24) pozostają błędne. Przegląd przykładów: README, sekcja „Gdzie podejście pretrained pomaga, a gdzie nie”.
+    * Koszt budowy cech jest około 34 razy wyższy niż w TF-IDF, a do tego dochodzi pobranie modelu.
+
+## Wpis: Zamrożony HerBERT-base, wektor `<s>` (CLS) + LogisticRegression (ablacja reprezentacji)
+
+* Data: 2026-12-16
+* Zadanie: 3
+* Poziom (A, B albo C): B (ablacja)
+* Cel albo hipoteza: sprawdzić, jak bardzo wynik zależy od sposobu uzyskania wektora tekstu. Źródła modelu nie zalecają żadnego poolingu, a wariant `<s>` jest popularną alternatywą.
+* Reprezentacja i preprocessing: jak w poprzednim wpisie, ale zamiast średniej brany jest wektor pierwszego tokenu (`<s>`) z ostatniej warstwy. Nie używam warstwy `pooler`, bo źródła nie opisują, czy była trenowana.
+* Model i hiperparametry: identyczne jak w wariancie głównym.
+* Co jest zamrożone, a co trenowane: jak w wariancie głównym (te same embeddingi z jednego przebiegu).
+* Sposób wyboru hiperparametrów: brak strojenia. Wariant nie był brany pod uwagę jako kandydat do wyboru, bo wariant główny ustaliłem wcześniej.
+* Seed: 2026
+* Wynik na validation (metryka główna i pomocnicze): Macro-F1 = **0,7441** (95% CI z bootstrapu: 0,7174–0,7708); accuracy = 0,7424. F1: `zero` 0,958, `minus` 0,780, `plus` 0,756, `amb` 0,482. Różnica vs TF-IDF: −0,0652 (95% CI z bootstrapu sparowanego: −0,0983…−0,0338).
+* Koszt (czas, sprzęt, pamięć): te same embeddingi co w wariancie głównym; LogReg 0,3 s na CPU.
+* Pliki z wynikami w `results/`: `validation/herbert_cls_logreg_metrics.json`, `validation/herbert_cls_logreg_predictions.csv`
+* Commit: commit z tagiem `task-3`
+* Wnioski: wektor `<s>` bez fine-tuningu jest wyraźnie gorszy od mean pooling i od TF-IDF, a przedział ufności różnicy w całości leży poniżej zera. Sposób poolingu w zamrożonym enkoderze ma więc większy wpływ na wynik niż różnica między HerBERTem (mean) a TF-IDF.

@@ -1,0 +1,114 @@
+{
+  "model": "HerBERT-base (frozen, <s>/CLS) + LogReg",
+  "split": "validation",
+  "n_examples": 823,
+  "macro_f1": 0.7441,
+  "macro_f1_ci95_bootstrap": [
+    0.7174,
+    0.7708
+  ],
+  "n_bootstrap": 1000,
+  "accuracy": 0.7424,
+  "f1_per_class": {
+    "zero": 0.9582,
+    "minus": 0.7804,
+    "plus": 0.7559,
+    "amb": 0.4817
+  },
+  "confusion_matrix": {
+    "labels": [
+      "zero",
+      "minus",
+      "plus",
+      "amb"
+    ],
+    "rows_true_cols_pred": [
+      [
+        126,
+        1,
+        0,
+        1
+      ],
+      [
+        2,
+        231,
+        20,
+        51
+      ],
+      [
+        4,
+        15,
+        175,
+        42
+      ],
+      [
+        3,
+        41,
+        32,
+        79
+      ]
+    ]
+  },
+  "train_time_s": 0.275,
+  "hardware": "arm64 / Darwin 25.6.0",
+  "seed": 2026,
+  "params": {
+    "scaler": "StandardScaler()",
+    "C": 1.0,
+    "class_weight": "balanced",
+    "max_iter": 5000,
+    "random_state": 2026
+  },
+  "pretrained_model": "allegro/herbert-base-cased",
+  "pretrained_revision": "50e33e0567be0c0b313832314c586e3df0dc2297",
+  "pooling": "<s> token (last layer)",
+  "max_length": 512,
+  "truncation": {
+    "train": {
+      "median_tokens": 147,
+      "p95_tokens": 346,
+      "max_tokens": 1213,
+      "n_truncated": 62,
+      "pct_truncated": 0.94
+    },
+    "validation": {
+      "median_tokens": 145,
+      "p95_tokens": 348,
+      "max_tokens": 854,
+      "n_truncated": 6,
+      "pct_truncated": 0.73
+    }
+  },
+  "frozen": {
+    "encoder_params": 124442880,
+    "encoder_trainable_params": 0
+  },
+  "trained_params_logreg": 3076,
+  "cost": {
+    "device_embedding": "mps",
+    "model_load_s": 2.53,
+    "embedding_train_s": 47.5,
+    "embedding_validation_s": 6.1,
+    "classifier_fit_s": 0.28,
+    "classifier_predict_validation_s": 0.0012,
+    "peak_process_rss_mb": 1015,
+    "mps_driver_allocated_mb": 2057,
+    "batch_size": 16
+  },
+  "vs_baseline": {
+    "baseline": "tfidf_logreg",
+    "baseline_macro_f1": 0.8093,
+    "diff_macro_f1": -0.0652,
+    "diff_ci95_paired_bootstrap": [
+      -0.0983,
+      -0.0338
+    ],
+    "share_bootstrap_diff_le_0": 1.0
+  },
+  "versions": {
+    "python": "3.12.3",
+    "torch": "2.15.0",
+    "transformers": "5.27.1",
+    "scikit-learn": "1.9.1"
+  }
+}
